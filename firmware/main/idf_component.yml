@@ -1,0 +1,5 @@
+## Dependencias que ESP-IDF 6.0 ya no trae incluidas.
+## Se descargan solas la primera vez que se compila (requiere Internet en la computadora).
+dependencies:
+  espressif/mqtt: "*"
+  espressif/cjson: "*"

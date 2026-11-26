@@ -1,0 +1,31 @@
+# Credenciales y certificados. Nunca se suben.
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+*.pfx
+certs/
+secrets/
+.env
+
+# Datos generados por el suscriptor
+*.csv
+
+# Compilación de ESP-IDF
+build/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Sistema y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
