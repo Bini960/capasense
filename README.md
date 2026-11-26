@@ -4,32 +4,53 @@ Sistema IoT de control de capacidad para salas de espera. Un ESP32 cuenta las pe
 
 Sitio del proyecto: https://bini960.github.io/capasense/
 
-![Maqueta de CapaSense](assets/img/maqueta-fachada.png)
+## Descripción
 
-## Qué hace
+### Objetivo
 
-- Cuenta entradas con un sensor ultrasónico y salidas con una barrera infrarroja. La capacidad inicial es de 20 personas y se puede cambiar entre 1 y 25.
-- Muestra la ocupación con un semáforo. Verde por debajo del 80 %, amarillo del 80 % al 99 % y rojo al llegar a la capacidad.
-- Al llegar a la capacidad suena un buzzer y un servo cierra la barrera. El personal puede anular la restricción con un pulsador.
-- Lee puerta, actividad, temperatura, humedad, luz, ruido, hora y voltaje de la fuente del servo. Son diez señales de entrada y tres salidas físicas.
-- Funciona sin Internet. Los eventos se guardan en una cola de 40 mensajes y se publican al reconectar.
-- Publica telemetría cada 10 s, eventos y estado en JSON por MQTT, y recibe órdenes por el tema `cmd`.
+CapaSense está pensado para la sala de espera de un centro de salud de atención primaria. El objetivo es que el personal sepa en todo momento cuántas personas hay dentro, evitar que se supere la capacidad definida y conservar un historial de ocupación y de condiciones del ambiente. El sistema solo cuenta personas. No usa cámaras ni identifica a nadie.
 
-## Arquitectura
+### Qué hace
+
+- Cuenta entradas con un sensor ultrasónico HC-SR04 y salidas con una barrera infrarroja QT30CM. La capacidad inicial es de 20 personas y puede cambiarse entre 1 y 25.
+- Muestra la ocupación con un semáforo de tres LED. Verde por debajo del 80 %, amarillo del 80 % al 99 % y rojo al llegar a la capacidad.
+- Al llegar a la capacidad suena un buzzer y un servo SG90 cierra la barrera. El personal puede anular la restricción con un pulsador y corregir el conteo con otro.
+- Lee la puerta con un interruptor magnético y la actividad con un sensor PIR, que se usa para contrastar el conteo. Mide temperatura y humedad con un DHT22, la luz con un módulo LDR, el ruido con un módulo de sonido y el voltaje de la fuente del servo con un sensor FZ0430. Un RTC DS3231 aporta la hora y la fecha.
+- Resuelve el control en el ESP32, sin depender de Internet. Si se pierde la conexión, los eventos se guardan en una cola de 40 mensajes y se publican al reconectar.
+- Publica telemetría cada 10 segundos, eventos y estado en formato JSON por MQTT, y recibe órdenes por el tema `cmd` para anular la restricción, cambiar la capacidad, ajustar la hora y pedir una telemetría inmediata.
+- Una computadora con Windows ejecuta Mosquitto como broker local y reenvía los mensajes a AWS IoT Core con un puente MQTT sobre TLS y certificado X.509. En la misma computadora, un suscriptor en Python muestra los mensajes, guarda copias en CSV y envía órdenes.
+- En AWS, reglas de IoT guardan la telemetría y los eventos en DynamoDB y envían métricas y registros a CloudWatch. Un dashboard muestra la ocupación, la temperatura, la humedad, la fuente y los últimos eventos, y una alarma indica cuándo la sala está llena.
+
+### Arquitectura
 
 ```
-ESP32 (borde)  --Wi-Fi, MQTT 1883-->  Computadora con Mosquitto y suscriptor (niebla)
-                                         |  puente MQTT sobre TLS, puerto 8883, certificado X.509
-                                         v
-                                   AWS IoT Core (nube, us-east-2)
-                                         |  reglas
-                                         +--> DynamoDB (telemetría y eventos)
-                                         +--> CloudWatch (métricas, registros, alarma y panel)
+Edge Computing   ESP32 con sensores y actuadores
+      |  Wi-Fi 2.4 GHz, MQTT, puerto 1883
+      v
+Fog Computing    Computadora con Windows, Mosquitto y suscriptor en Python
+      |  puente MQTT sobre TLS, puerto 8883, certificado X.509
+      v
+Cloud Computing  AWS IoT Core, DynamoDB y CloudWatch (us-east-2)
 ```
 
-El proyecto no usó una Raspberry Pi. Una computadora con Windows y Mosquitto hace de nivel de niebla.
+El control de acceso se ejecuta en el Edge, el Fog conecta la red local con AWS y el Cloud guarda el historial y lo muestra en un dashboard.
 
-![Panel de CloudWatch](assets/img/panel-cloudwatch.png)
+### Alcance
+
+Es un prototipo a escala, montado en una maqueta. No está instalado en un centro de salud ni se probó con personas reales en una sala de espera.
+
+## Dónde encontrar la información
+
+| Se busca | Dónde está |
+|---|---|
+| Explicación completa con imágenes, tablas y resultados | Sitio del proyecto, [index.html](index.html) |
+| Documentación técnica en PDF | [docs/CapaSense_Documentacion_Tecnica.pdf](docs/CapaSense_Documentacion_Tecnica.pdf) |
+| Firmware del ESP32 | [firmware/main/main.c](firmware/main/main.c) |
+| Configuración de Mosquitto y el bridge hacia AWS | [broker/capasense.conf](broker/capasense.conf) |
+| Suscriptor en Python | [broker/capasense_suscriptor.py](broker/capasense_suscriptor.py) |
+| Programas de prueba de cada componente | [pruebas/](pruebas/) y su [README](pruebas/README.md) |
+| Código con resaltado de sintaxis | [codigo.html](codigo.html) |
+| Temas MQTT, formato de los mensajes y órdenes | Secciones Mensajes y AWS del sitio |
 
 ## Estructura del repositorio
 
@@ -42,9 +63,11 @@ capasense/
 │   ├── CMakeLists.txt
 │   └── main/                 main.c, CMakeLists.txt e idf_component.yml
 ├── broker/                   computadora del broker
-│   ├── capasense.conf        Mosquitto, broker local y puente hacia AWS IoT Core
+│   ├── capasense.conf        Mosquitto, broker local y bridge hacia AWS IoT Core
 │   └── capasense_suscriptor.py
-└── pruebas/                  16 programas de prueba del hardware
+├── pruebas/                  16 programas de prueba del hardware
+├── LICENSE                   licencia MIT
+└── README.md
 ```
 
 ## Cómo usarlo
@@ -60,7 +83,7 @@ Requiere ESP-IDF 6.0.2 y un ESP32 DevKit con los componentes conectados según l
 ### Computadora del broker
 
 1. Instalar Mosquitto 2.x y copiar `broker/capasense.conf` a su carpeta de configuración.
-2. Reemplazar `PUNTO_DE_ENLACE` por el punto de enlace de datos de AWS IoT Core y ajustar las rutas de `bridge_cafile`, `bridge_certfile` y `bridge_keyfile` a los archivos del certificado de la cosa.
+2. Reemplazar `PUNTO_DE_ENLACE` por el endpoint de datos de AWS IoT Core y ajustar las rutas de `bridge_cafile`, `bridge_certfile` y `bridge_keyfile` a los archivos del certificado de la cosa.
 3. Iniciar Mosquitto con ese archivo de configuración.
 4. Instalar la biblioteca con `python -m pip install paho-mqtt` y ejecutar `python capasense_suscriptor.py`. El suscriptor guarda `telemetria.csv` y `eventos.csv` junto al script y permite escribir órdenes en la terminal.
 
@@ -70,7 +93,7 @@ Cada archivo de `pruebas/` reemplaza el contenido de `main/main.c` de un proyect
 
 ## Seguridad
 
-El repositorio no incluye certificados, llaves privadas, claves de acceso ni datos de la red. El archivo `.gitignore` excluye certificados, llaves y archivos CSV. Los datos de red y el punto de enlace del código aparecen como marcadores. El tramo entre el ESP32 y Mosquitto usa MQTT sin cifrado ni credenciales y debe usarse solo en una red privada.
+El repositorio no incluye certificados, llaves privadas, claves de acceso ni datos de la red. El archivo `.gitignore` excluye certificados, llaves y archivos CSV. Los datos de red y el endpoint del código aparecen como marcadores. El tramo entre el ESP32 y Mosquitto usa MQTT sin cifrado ni credenciales y debe usarse solo en una red privada.
 
 ## Tecnologías
 
